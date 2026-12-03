@@ -1,13 +1,14 @@
 source("scripts/config.R")
 
 # Data =========================================================================
-customer_table_obs  <- read.csv("data/customer_table_obs.csv")
 customer_pca_scores <- read.csv("data/customer_pca_scores.csv")
+cj_demo <- completejourney::demographics
 
 
 ## Prepare the data for k-means analysis ======================================
 kmeans_data <- customer_pca_scores |>             #k-means input = PC scores only (no ID column)
-  select(-household_id, -PC3)                           #Also, pca scores are already standardized
+  select(all_of(selected_pc))                           
+
 
 # Choose k =====================================================================
 ## Elbow method: total within-cluster sum of squares for k = 1..10
@@ -121,6 +122,12 @@ kmeans_fit <- kmeans(
 
 # Attach cluster labels to customers ===========================================
 customer_clusters <- customer_pca_scores |>
+  mutate(
+    age            = factor(age,            levels = levels(cj_demo$age),            ordered = TRUE),
+    income         = factor(income,         levels = levels(cj_demo$income),         ordered = TRUE),
+    household_size = factor(household_size, levels = levels(cj_demo$household_size), ordered = TRUE),
+    kids_count     = factor(kids_count,     levels = levels(cj_demo$kids_count),     ordered = TRUE)
+  ) |>
   mutate(cluster = factor(kmeans_fit$cluster))    #same row order as kmeans_data
 
 
@@ -135,7 +142,7 @@ customer_clusters |>
     color = "Cluster"
   )
 
-customer_clusters |>                              #PC3 view, since PC3 was kept too
+customer_clusters |>                              
   ggplot(aes(PC1, PC3, color = cluster)) +
   geom_point(alpha = 0.6) +
   stat_ellipse(level = 0.75, linewidth = 0.8) +
@@ -145,6 +152,48 @@ customer_clusters |>                              #PC3 view, since PC3 was kept 
     color = "Cluster"
   )
 
-# Export Data
-write.csv(customer_clusters, "data/customer_clusters.csv", row.names = FALSE)
+customer_clusters |>                              
+  ggplot(aes(PC1, PC4, color = cluster)) +
+  geom_point(alpha = 0.6) +
+  stat_ellipse(level = 0.75, linewidth = 0.8) +
+  theme_minimal() +
+  labs(
+    title = "Customer Clusters on PC1 vs PC4",
+    color = "Cluster"
+  )
+
+
+plot_cluster_demo <- function(data, demo) {
+  d <- data |> filter(!is.na(.data[[demo]]))
+  
+  by_cluster <- d |>
+    count(cluster, group = .data[[demo]]) |>
+    group_by(cluster) |>
+    mutate(prop = n / sum(n)) |>
+    ungroup() |>
+    mutate(cluster = as.character(cluster))
+  
+  overall <- d |>
+    count(group = .data[[demo]]) |>
+    mutate(prop = n / sum(n), cluster = "All")
+  
+  bind_rows(by_cluster, overall) |>
+    mutate(cluster = factor(cluster, levels = c(levels(data$cluster), "All"))) |>
+    ggplot(aes(x = cluster, y = prop, fill = group)) +
+    geom_col(width = 0.75, color = "white") +
+    scale_y_continuous(labels = scales::percent) +
+    theme_minimal() +
+    labs(title = paste("Cluster makeup by", str_replace_all(demo, "_", " ")),
+         x = "Cluster", y = "Share of customers",
+         fill = str_replace_all(demo, "_", " "))
+}
+
+plot_cluster_demo(customer_clusters, "marital_status")
+
+
+
+# Export Data ==================================================================
+if (!exists("skip_export")) {
+  write.csv(customer_clusters, "data/customer_clusters.csv", row.names = FALSE)
+}
 

@@ -2,6 +2,7 @@ source("scripts/config.R")
 
 # Data =========================================================================
 customer_table_obs <- read.csv("data/customer_table_obs.csv")
+cj_demo <- completejourney::demographics
 
 # Prepare the data =============================================================
 rate_variables <- c(                                    #Variables for PCA. Note, pick
@@ -68,7 +69,7 @@ fviz_eig(
   ylim = c(0, 100)
 )
 
-#choose these PCs based on scree plot (elbow at pc2) + co-linearity plots. Results written to config.R
+#choose these PCs based on scree plot (elbow at pc2 + pc2-4 are quite slimiar) + co-linearity plots. Results written to config.R
 
 
 ## Visualize the PCs
@@ -110,16 +111,55 @@ pca_data$rotation |>                            #Rotation is the PC matrix resul
     fill = "Loading"
   )
 
-## Assign PCs to customers
-customer_pca_scores <- pca_data$x |>             #pca_data$s = PC scores for each customer
+# Assign PCs to customers =====================================================
+## Table
+customer_pca_scores <- pca_data$x |>             #pca_data$x = PC scores for each customer
   as.data.frame() |>
   select(all_of(selected_pc)) |>                 #--> keep just the selected PCs
   bind_cols(                                     #--> bind_cols() combines two tables horizontally, by row position.
     customer_table_obs |>
-      select(household_id)
+      mutate(
+        age            = factor(age,            levels = levels(cj_demo$age),            ordered = TRUE),
+        income         = factor(income,         levels = levels(cj_demo$income),         ordered = TRUE),
+        household_size = factor(household_size, levels = levels(cj_demo$household_size), ordered = TRUE),
+        kids_count     = factor(kids_count,     levels = levels(cj_demo$kids_count),     ordered = TRUE)
+      )
   ) |>
-  relocate(household_id)
+  relocate(all_of(selected_pc), .after = last_col())
+
+## Visualization
+plot_pc1_vs_others <- function(data, demo) {
+  other_pcs <- setdiff(selected_pc, "PC1")
+  
+  long <- data |>
+    filter(!is.na(.data[[demo]])) |>
+    pivot_longer(all_of(other_pcs), names_to = "PC", values_to = "score") |>
+    mutate(PC = factor(PC, levels = other_pcs))
+  
+  centroids <- long |>                                        # group means per panel
+    group_by(PC, group = .data[[demo]]) |>
+    summarise(PC1 = mean(PC1), score = mean(score), .groups = "drop")
+  
+  ggplot(long, aes(x = PC1, y = score, color = .data[[demo]])) +
+    geom_hline(yintercept = 0, color = "grey80") +
+    geom_vline(xintercept = 0, color = "grey80") +
+    geom_point(alpha = 0.35, size = 1.2) +
+    geom_point(data = centroids,
+               aes(x = PC1, y = score, fill = group),
+               shape = 21, size = 4, color = "black", inherit.aes = FALSE) +
+    facet_wrap(~ PC, scales = "free_y",
+               labeller = as_labeller(\(x) paste("PC1 vs", x))) +
+    scale_fill_viridis_d() +
+    theme_minimal() +
+    labs(title = paste("PC1 vs other PCs by", str_replace_all(demo, "_", " ")),
+         x = "PC1", y = "PC score",
+         color = str_replace_all(demo, "_", " "),
+         fill  = str_replace_all(demo, "_", " "))
+}
+
+plot_pc1_vs_others(customer_pca_scores, "age")
 
 # Export Results ===============================================================
-write.csv(customer_pca_scores, "data/customer_pca_scores.csv", row.names = FALSE)
-
+if (!exists("skip_export")) {
+  write.csv(customer_pca_scores, "data/customer_pca_scores.csv", row.names = FALSE)
+}

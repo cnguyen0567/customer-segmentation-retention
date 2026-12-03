@@ -3,7 +3,8 @@ required_packages <- c(
   "tidyverse",             #include: dplyr, stringr, ggplot2, tibble, tidyr
   "completejourney",
   "tidymodels",
-  "factoextra"
+  "factoextra",
+  "cluster"
 )
 
 for (pkg in required_packages) {
