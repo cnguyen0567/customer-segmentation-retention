@@ -69,7 +69,7 @@ customer_k_diagnostics <- map_dfr(1:10, function(k) {
 }) |>
   mutate(
     wss_drop = lag(total_withinss) - total_withinss,                              #total_withinss drop versus previous
-    variation_gain = variation_explained - lag(variation_explained)               #var gain vs previous k
+    variation_gain = round(variation_explained - lag(variation_explained), 3)               #var gain vs previous k
   )
 
 

@@ -157,7 +157,7 @@ plot_pc1_vs_others <- function(data, demo) {
          fill  = str_replace_all(demo, "_", " "))
 }
 
-plot_pc1_vs_others(customer_pca_scores, "age")
+#plot_pc1_vs_others(customer_pca_scores, "age")
 
 # Export Results ===============================================================
 if (!exists("skip_export")) {
