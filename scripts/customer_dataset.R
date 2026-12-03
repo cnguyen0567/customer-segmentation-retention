@@ -1,6 +1,6 @@
 source("scripts/config.R")
 
-# # Viewing the data =============================================================
+# Viewing the data =============================================================
 data(demographics)
 data(transactions_sample)
 transactions <- transactions_sample                             #renamed transactions
@@ -57,7 +57,7 @@ demographics <- demographics |>                            #Calculate final home
   )
 
 
-# Products data was cleaned up in the department/categorization external to R.
+## 2. Products data was cleaned up in the department/categorization external to R.
 # --> Revised dataset was saved to data folder
 
 # Combining dataset ============================================================
@@ -84,9 +84,32 @@ demographics_transactions_holdout <- demographics_transactions_full |>
 
 
 # Part 2: Build a customer-level data set ======================================
-# Function to summarize customer data:
+## Function to summarize customer data:
 create_household_table <- function(data) {
   
+  ### Basket/Transaction Discount table
+  household_discount <- data |>
+    filter(!is.na(basket_id)) |>
+    group_by(household_id, basket_id) |>
+    summarise(
+      basket_discount   = sum(retail_disc, coupon_disc, coupon_match_disc, na.rm = TRUE),
+      basket_full_price = sum(sales_value, basket_discount, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    mutate(
+      basket_discount_rate = if_else(basket_full_price > 0,
+                                     basket_discount / basket_full_price,
+                                     NA_real_)
+    ) |>
+    group_by(household_id) |>
+    summarise(
+      avg_discount_rate      = mean(basket_discount_rate, na.rm = TRUE),  # avg % saved per transaction
+      pct_baskets_discounted = mean(basket_discount > 0),                 # share of trips with any discount
+      .groups = "drop"
+    )
+  
+  
+  ### Househouse summary table
   household_table <- data |>
     group_by(household_id) |>
     summarise(
@@ -99,9 +122,9 @@ create_household_table <- function(data) {
       kids_count = first(kids_count),
       
       # Transaction frequency features
-      num_transactions = n_distinct(basket_id),
-      num_weeks = n_distinct(week),
-      last_purchase_date = max(transaction_timestamp, na.rm = TRUE),
+      num_transactions = n_distinct(basket_id),                      #Frequency of visiting by purchases
+      num_weeks = n_distinct(week),                                  #Frequency of visiting by time
+      last_purchase_date = max(transaction_timestamp, na.rm = TRUE), 
       recency_days = as.numeric(date_cutoff - lubridate::date(last_purchase_date)) - 1,  #lubridate to deal with timezone conversion
       
       # Spending features
@@ -118,7 +141,8 @@ create_household_table <- function(data) {
       num_departments = n_distinct(department_clean),
       
       .groups = "drop"
-    )
+    )  |>
+    left_join(household_discount, by = "household_id")               #Add discount info
   
   return(household_table)
 }

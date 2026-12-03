@@ -8,7 +8,7 @@ rate_variables <- c(                                    #Variables for PCA. Note
   "num_transactions",                                   #--> variables on customers behavior
   "num_weeks",                                          #--> not variables on customers identifier (use this for segment customer behavior later)
   "total_spending",
-  "total_discount",
+  "avg_discount_rate",
   "avg_transaction_spending",
   "num_product_types",
   "num_departments",
@@ -68,7 +68,7 @@ fviz_eig(
   ylim = c(0, 100)
 )
 
-selected_pc <- c("PC1", "PC2", "PC3")           #choose these 2 based on scree plot (elbow at pc2) + colinearity plots
+#choose these PCs based on scree plot (elbow at pc2) + co-linearity plots. Results written to config.R
 
 
 ## Visualize the PCs
@@ -119,3 +119,7 @@ customer_pca_scores <- pca_data$x |>             #pca_data$s = PC scores for eac
       select(household_id)
   ) |>
   relocate(household_id)
+
+# Export Results ===============================================================
+write.csv(customer_pca_scores, "data/customer_pca_scores.csv", row.names = FALSE)
+

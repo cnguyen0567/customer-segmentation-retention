@@ -2,18 +2,16 @@ source("scripts/config.R")
 
 # Data =========================================================================
 customer_table_obs  <- read.csv("data/customer_table_obs.csv")
-customer_pca_scores <- read.csv("data/customer_pca_scores.csv")   #exported at end of pca_analysis.R
+customer_pca_scores <- read.csv("data/customer_pca_scores.csv")
 
-selected_pc <- c("PC1", "PC2", "PC3")             #same PCs kept in pca_analysis.R
 
+## Prepare the data for k-means analysis ======================================
 kmeans_data <- customer_pca_scores |>             #k-means input = PC scores only (no ID column)
-  select(all_of(selected_pc))                     #--> do NOT re-scale: PC1 should carry more weight than PC3
-                                                  #--> because it explains more variance
+  select(-household_id, -PC3)                           #Also, pca scores are already standardized
 
 # Choose k =====================================================================
-set.seed(167)                                     #k-means starts from random centers -> fix the seed
-
 ## Elbow method: total within-cluster sum of squares for k = 1..10
+set.seed(seed)
 fviz_nbclust(
   kmeans_data,
   kmeans,
@@ -21,9 +19,18 @@ fviz_nbclust(
   k.max = 10,
   nstart = 25
 ) +
+  geom_text(
+    aes(x = clusters, y = y, label = round(y, 0)),  #data label = WSS at each k
+    vjust = -1,                                     
+    size = 3.5
+  ) +
+  theme(
+    panel.grid.major = element_line(color = "grey93")
+  ) +
   labs(title = "Elbow Method: Within-Cluster Sum of Squares")
 
 ## Silhouette method: how well each customer fits its own cluster vs the next closest
+set.seed(seed)
 fviz_nbclust(
   kmeans_data,
   kmeans,
@@ -31,12 +38,80 @@ fviz_nbclust(
   k.max = 10,
   nstart = 25
 ) +
+  geom_text(
+    aes(x = clusters, y = y, label = round(y, 2)),  #data label = silhouette at each k
+    vjust = -1,                                     
+    size = 3.5
+  ) +
+  theme(
+    panel.grid.major = element_line(color = "grey93")
+  ) +
   labs(title = "Silhouette Method: Average Silhouette Width")
 
-k_final <- 4                                      #<-- set this from the elbow + silhouette plots above
+## Diagnostics table
+customer_dist <- dist(kmeans_data)                  #distances between customers in PC space
 
-# Run k-means ==================================================================
-set.seed(167)
+set.seed(seed)
+customer_k_diagnostics <- map_dfr(1:10, function(k) {
+  model <- kmeans(kmeans_data, centers = k, nstart = 25)
+  tibble(
+    k = k,
+    
+    cluster_sizes = paste(sort(model$size, decreasing = TRUE), collapse = " / "),  #e.g. "412 / 389"
+    smallest_pct = round(100 * min(model$size) / sum(model$size), 1),              #flag tiny clusters
+    
+    total_withinss = model$tot.withinss,
+    variation_explained = round(model$betweenss / model$totss, 3),
+    avg_silhouette = if (k == 1) NA_real_                                          #silhouette undefined for 1 cluster
+    else mean(silhouette(model$cluster, customer_dist)[, "sil_width"])
+  )
+}) |>
+  mutate(
+    wss_drop = lag(total_withinss) - total_withinss,                              #total_withinss drop versus previous
+    variation_gain = variation_explained - lag(variation_explained)               #var gain vs previous k
+  )
+
+
+## Stability analysis across random starts =====================================
+adjusted_rand <- function(a, b) {                 #ARI: agreement between two clusterings
+  tab      <- table(a, b)                         #--> 1 = same groups, ~0 = chance
+  pairs    <- function(x) sum(choose(x, 2))
+  index    <- pairs(tab)
+  expected <- pairs(rowSums(tab)) * pairs(colSums(tab)) / choose(sum(tab), 2)
+  max_idx  <- (pairs(rowSums(tab)) + pairs(colSums(tab))) / 2
+  (index - expected) / (max_idx - expected)
+}
+
+n_reruns <- 50                                                            #rerun the kmeans cluster 50x to test convergence
+
+customer_k_stability <- map_dfr(2:10, function(k) {
+  set.seed(seed)
+  reference <- kmeans(kmeans_data, centers = k, nstart = 25)              #best solution for this k: reference
+  
+  reruns <- map(1:n_reruns, function(s) {                                 #rerun with random start
+    set.seed(seed + s)
+    kmeans(kmeans_data, centers = k, nstart = 1)                          #single random start
+  })
+  
+  ari <- map_dbl(reruns, ~ adjusted_rand(.x$cluster, reference$cluster)) #score each reruns against reference
+  wss <- map_dbl(reruns, ~ .x$tot.withinss)
+  
+  tibble(
+    k = k,
+    mean_ari = round(mean(ari), 3),                             #avg agreement with best solution
+    min_ari  = round(min(ari), 3),                              #worst run
+    pct_runs_best = round(100 * mean(abs(wss - reference$tot.withinss) < 1e-6))  #% runs finding the best solution
+  )
+})
+
+
+## Add to diagnostics table
+customer_k_diagnostics <- customer_k_diagnostics |>
+  left_join(customer_k_stability, by = "k")
+
+
+# k-means model ================================================================
+set.seed(seed)
 kmeans_fit <- kmeans(
   kmeans_data,
   centers = k_final,
@@ -44,124 +119,32 @@ kmeans_fit <- kmeans(
   iter.max = 100
 )
 
-kmeans_fit$size                                   #customers per cluster
-kmeans_fit$betweenss / kmeans_fit$totss           #share of variance explained by the clustering
-
-## Attach cluster labels to customers
+# Attach cluster labels to customers ===========================================
 customer_clusters <- customer_pca_scores |>
   mutate(cluster = factor(kmeans_fit$cluster))    #same row order as kmeans_data
 
-# Visualize clusters in PC space ===============================================
+
+# Visuals ======================================================================
 customer_clusters |>
   ggplot(aes(PC1, PC2, color = cluster)) +
   geom_point(alpha = 0.6) +
-  stat_ellipse(linewidth = 0.8) +
+  stat_ellipse(level = 0.75,linewidth = 0.8) +
   theme_minimal() +
   labs(
-    title = "Customer Clusters on the First Two Principal Components",
+    title = "Customer Clusters on PC1 vs PC2",
     color = "Cluster"
   )
 
 customer_clusters |>                              #PC3 view, since PC3 was kept too
   ggplot(aes(PC1, PC3, color = cluster)) +
   geom_point(alpha = 0.6) +
-  stat_ellipse(linewidth = 0.8) +
+  stat_ellipse(level = 0.75, linewidth = 0.8) +
   theme_minimal() +
   labs(
-    title = "Customer Clusters: PC1 vs PC3",
+    title = "Customer Clusters on PC1 vs PC3",
     color = "Cluster"
   )
 
-# Profile clusters with ORIGINAL variables =====================================
-rate_variables <- c(                              #same behavioral variables used in PCA
-  "num_transactions",
-  "num_weeks",
-  "total_spending",
-  "total_discount",
-  "avg_transaction_spending",
-  "num_product_types",
-  "num_departments",
-  "recency_days"
-)
+# Export Data
+write.csv(customer_clusters, "data/customer_clusters.csv", row.names = FALSE)
 
-customer_profile <- customer_table_obs |>         #join by ID (safer than relying on row order)
-  inner_join(
-    customer_clusters |> select(household_id, cluster),
-    by = "household_id"
-  )
-
-## 1. Behavioral profile: mean of each original variable by cluster
-cluster_behavior <- customer_profile |>
-  group_by(cluster) |>
-  summarise(
-    n_customers = n(),
-    pct_customers = round(100 * n() / nrow(customer_profile), 1),
-    across(all_of(rate_variables), ~ round(mean(.x, na.rm = TRUE), 1)),
-    .groups = "drop"
-  )
-
-cluster_behavior
-
-## 2. Heatmap: cluster means in standardized units (z-scores)
-##    --> shows which variables are above / below the overall average for each cluster
-customer_profile |>
-  mutate(across(all_of(rate_variables), ~ as.numeric(scale(.x)))) |>
-  group_by(cluster) |>
-  summarise(across(all_of(rate_variables), mean), .groups = "drop") |>
-  pivot_longer(-cluster, names_to = "variable", values_to = "z_mean") |>
-  ggplot(aes(cluster, fct_rev(factor(variable, levels = rate_variables)), fill = z_mean)) +
-  geom_tile(color = "white", linewidth = 1.5) +
-  geom_text(aes(label = sprintf("%.2f", z_mean)), size = 4) +
-  scale_fill_gradient2(
-    low = "#E57373",
-    mid = "white",
-    high = "#6488DF",
-    midpoint = 0
-  ) +
-  scale_x_discrete(position = "top") +
-  theme_minimal() +
-  theme(
-    panel.grid = element_blank(),
-    axis.text = element_text(color = "black"),
-    legend.position = "bottom"
-  ) +
-  labs(
-    title = "Cluster Profiles (standardized means of original variables)",
-    x = "Cluster",
-    y = NULL,
-    fill = "Mean z-score"
-  )
-
-## 3. Demographic profile: share of each category within each cluster
-##    (demographics were NOT used to build the clusters -> this describes who is in them)
-demo_variables <- c("age", "income", "home_ownership", "marital_status",
-                    "household_size", "kids_count")
-
-cluster_demographics <- customer_profile |>
-  select(cluster, all_of(demo_variables)) |>
-  mutate(across(all_of(demo_variables), as.character)) |>
-  pivot_longer(-cluster, names_to = "variable", values_to = "category") |>
-  count(cluster, variable, category) |>
-  group_by(cluster, variable) |>
-  mutate(pct = round(100 * n / sum(n), 1)) |>
-  ungroup()
-
-cluster_demographics |>
-  ggplot(aes(cluster, pct, fill = category)) +
-  geom_col(position = "fill") +
-  facet_wrap(~ variable) +
-  scale_y_continuous(labels = scales::percent) +
-  theme_minimal() +
-  labs(
-    title = "Demographic Mix by Cluster",
-    x = "Cluster",
-    y = "Share of customers",
-    fill = NULL
-  )
-
-# Export =======================================================================
-write.csv(
-  customer_clusters |> select(household_id, cluster),
-  "data/customer_clusters.csv",
-  row.names = FALSE
-)
