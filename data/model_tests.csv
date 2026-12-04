@@ -1,0 +1,7 @@
+"comparison","test","difference","p_value"
+"A_rfm vs B_pca","DeLong (test AUC)",0.02358624609264,0.0925460173480707
+"A_rfm vs C_cluster","DeLong (test AUC)",-0.0911480534242682,0.00987563054079123
+"A_rfm vs D_rfm_cluster","DeLong (test AUC)",-0.0150610969025291,0.154002933194117
+"A_rfm vs E_pca_cluster","DeLong (test AUC)",0.0173344700198921,0.25627741565634
+"A_rfm vs D_rfm_cluster","Likelihood ratio (train deviance)",2.07546796972213,0.721880557842338
+"B_pca vs E_pca_cluster","Likelihood ratio (train deviance)",1.26312376347789,0.867600333136878

@@ -1,0 +1,421 @@
+---
+title: "Customer Segmentation & Marketing Investment"
+subtitle: "A decision-focused plan for a $1 million retail marketing budget"
+author: "Chau Nguyen"
+date: "December 2026"
+format:
+  html:
+    theme: cosmo
+    css: styles.css
+    toc: true
+    toc-location: right
+    toc-title: "In this report"
+    toc-depth: 2
+    smooth-scroll: true
+    anchor-sections: true
+    code-fold: true
+    code-tools: false
+    embed-resources: true
+    page-layout: article
+execute:
+  echo: false
+  warning: false
+  message: false
+  freeze: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+# All numbers below are read from files written by the scripts in scripts/ (see README).
+library(dplyr)
+library(ggplot2)
+library(knitr)
+
+need <- function(path, script) {
+  if (!file.exists(path)) stop("Missing ", path, " - run scripts/", script, " first (see README).", call. = FALSE)
+  read.csv(path, stringsAsFactors = FALSE)
+}
+segments    <- need("data/customer_segment.csv",            "segment_profiles.R")
+model_df    <- need("data/model_df.csv",                    "logistic_regression_analysis.R")
+model_cmp   <- need("data/model_comparison.csv",            "logistic_regression_analysis.R")
+model_tests <- need("data/model_tests.csv",                 "logistic_regression_analysis.R")
+final_info  <- need("data/final_model.csv",                 "logistic_regression_analysis.R")
+final_cm    <- need("data/final_confusion.csv",             "logistic_regression_analysis.R")
+cutoffs     <- need("data/final_cutoff_table.csv",          "logistic_regression_analysis.R")
+seg_perf    <- need("data/final_segment_performance.csv",   "logistic_regression_analysis.R")
+
+pct   <- function(x, d = 0) sprintf(paste0("%.", d, "f%%"), 100 * x)
+usd   <- function(x) paste0("$", formatC(x, format = "f", digits = 0, big.mark = ","))
+fmt_p <- function(p) ifelse(p < 0.001, "< 0.001", sprintf("= %.3f", p))
+short <- function(x) sub(" Shoppers$", "", x)
+html_table <- function(df, cls, align = NULL, scroll = TRUE) {
+  tbl <- kable(df, format = "html", escape = FALSE, align = align, row.names = FALSE,
+               table.attr = paste0('class="', cls, '"'))
+  if (scroll) cat('<div class="table-scroll">', tbl, "</div>", sep = "\n") else cat(tbl, sep = "\n")
+}
+
+model_labels <- c(A_rfm         = "A · Behavior (RFM + discount)",
+                  B_pca         = "B · PCA scores (PC1–PC4)",
+                  C_cluster     = "C · Segment only",
+                  D_rfm_cluster = "D · Behavior + segment",
+                  E_pca_cluster = "E · PCA + segment")
+
+# $1M allocation =================================================================
+# Judgment informed by the segment evidence below. Tiers: Grow = 2, 3 | Protect = 4 | Low-touch = 1 | Diagnose = 5
+allocation <- tibble::tribble(
+  ~cluster, ~tier,       ~pct_budget, ~marketing_action,                                                   ~justification,
+  2L,       "Grow",      40,          "Personalized discounts + cross-category offers",                     "Biggest growth lever: many households, discount-responsive, room to widen baskets",
+  3L,       "Grow",      25,          "Visit incentives (e.g. spend-across-visits rewards)",                "Largest baskets but average trip frequency; each extra visit adds high value",
+  4L,       "Protect",   15,          "Personalized messages from purchase history; loyalty perks",         "Highest value per household but likely to return anyway; protect with non-price perks, not blanket discounts",
+  1L,       "Low-touch", 15,          "Automated low-cost contact: email/app coupons, seasonal reminders",  "Largest group but low value; cheap automated reach, no costly outreach",
+  5L,       "Diagnose",   5,          "Market survey to understand lapse + targeted win-back test",         "Small, low-value and inactive; fund learning and a measured test, not a big campaign"
+)
+stopifnot(sum(allocation$pct_budget) == 100)
+
+# Score every household with the PCA return model (fit on the training set in logistic_regression_analysis.R)
+if (!file.exists("data/final_glm.rds")) stop("Missing data/final_glm.rds - run scripts/logistic_regression_analysis.R first.", call. = FALSE)
+final_glm <- readRDS("data/final_glm.rds")
+model_df$cluster   <- factor(model_df$cluster)
+model_df$pred_prob <- predict(final_glm, newdata = model_df, type = "response")
+
+budget <- model_df |>
+  group_by(cluster) |>
+  summarise(n_customers = n(),
+            pred_return = mean(pred_prob),          # predicted November return rate
+            obs_return  = mean(retained),           # actual November return rate
+            med_spend   = median(total_spending),   # value measure: median Jan-Sep spend per household
+            total_spend = sum(total_spending),
+            .groups = "drop") |>
+  mutate(cluster       = as.integer(as.character(cluster)),
+         pct_customers = round(100 * n_customers / sum(n_customers), 1),
+         pct_spend     = round(100 * total_spend / sum(total_spend), 1)) |>
+  left_join(segments[, c("cluster", "segment_name")], by = "cluster") |>
+  inner_join(allocation, by = "cluster") |>
+  mutate(allocation = 1e6 * pct_budget / 100) |>
+  arrange(desc(allocation), desc(med_spend))
+
+# Model headline numbers
+final_name  <- final_info$model[1]
+final_label <- unname(model_labels[final_name])
+auc_txt     <- sprintf("%.2f", final_info$auc[1])
+ret_txt     <- pct(final_info$retention_rate[1])
+cut_txt     <- sprintf("%.2f", final_info$cutoff_youden[1])
+
+lrt  <- model_tests[grepl("Likelihood", model_tests$test), ]
+p_AD <- lrt$p_value[lrt$comparison == "A_rfm vs D_rfm_cluster"]
+seg_adds_txt <- if (p_AD < 0.05) {
+  paste0("adds statistically significant information beyond raw behavior (likelihood-ratio p ", fmt_p(p_AD), ")")
+} else {
+  paste0("does not add significant information beyond raw behavior (likelihood-ratio p ", fmt_p(p_AD), ")")
+}
+
+# Segment headline numbers
+seg     <- function(k) budget[budget$cluster == k, ]
+top_ret <- budget[which.max(budget$pred_return), ]
+low_ret <- budget[which.min(budget$pred_return), ]
+grow    <- budget[budget$tier == "Grow", ]
+worst   <- merge(seg_perf, segments[, c("cluster", "segment_name")], by = "cluster")
+worst   <- worst[which.max(worst$brier), ]
+```
+
+<div class="report-eyebrow">RETAIL STRATEGY &nbsp; / &nbsp; CUSTOMER ANALYTICS &nbsp; / &nbsp; MANAGEMENT BRIEF</div>
+
+<div class="hero-summary">
+  <div class="hero-label">THE RECOMMENDATION</div>
+  <div class="hero-statement">Put `r sum(grow$pct_budget)`% of the $1M into the two middle segments that have room to grow. Protect top customers with non-price loyalty. Keep everyone else on low-cost, test-first contact.</div>
+  <div class="hero-detail">Five behavior-based segments each get a distinct action and success metric. The split is a <strong>starting allocation</strong>: funds are released as controlled tests prove incremental profit.</div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi"><span class="kpi-value">801</span><span class="kpi-name">Households analyzed</span><span class="kpi-context">Behavior Jan–Sep 2017</span></div>
+  <div class="kpi"><span class="kpi-value">5</span><span class="kpi-name">Actionable segments</span><span class="kpi-context">K-means on 4 PCA scores</span></div>
+  <div class="kpi"><span class="kpi-value">`r sum(grow$pct_budget)`%</span><span class="kpi-name">Budget to growth</span><span class="kpi-context">`r sum(grow$pct_customers)`% of households, `r sum(grow$pct_spend)`% of spend</span></div>
+  <div class="kpi"><span class="kpi-value">`r auc_txt`</span><span class="kpi-name">Return-model AUC</span><span class="kpi-context">Held-out test set, November return</span></div>
+</div>
+
+# 1. Executive summary {#executive-summary}
+
+**Key findings**
+
+1. **Customers fall into five distinct groups, and value is concentrated.** Highly Engaged shoppers are `r seg(4)$pct_customers`% of households but `r seg(4)$pct_spend`% of spend. Infrequent Bargain shoppers are the largest group (`r seg(1)$pct_customers`%) but only `r seg(1)$pct_spend`% of spend.
+2. **One dimension explains most behavior: overall engagement.** PC1 (55.8% of variation) moves frequency, spend, and product breadth together. Four components capture 92.9%.
+3. **The growth opportunity is in the middle.** Occasional Bargain and Large-Basket shoppers are `r sum(grow$pct_customers)`% of households and `r sum(grow$pct_spend)`% of spend, and each has a clear lever (wider baskets, more trips). They receive `r sum(grow$pct_budget)`% of the budget.
+4. **Return is predictable, but a likely return is not a marketing opportunity.** The return model reaches a test AUC of `r auc_txt`. `r top_ret$segment_name` have the highest predicted return (`r pct(top_ret$pred_return)`), so they get `r top_ret$pct_budget`%: they are likely to come back without paid incentives.
+5. **The budget is released through tests.** Each segment keeps a randomized no-contact group. Money moves toward campaigns that show the highest incremental margin per dollar.
+
+<div class="three-points">
+  <div><span class="point-index">01 / GROW · `r sum(grow$pct_budget)`%</span><strong>Expand the middle</strong><p>Cross-sell to discount-responsive shoppers; give large-basket shoppers reasons to visit more often.</p></div>
+  <div><span class="point-index">02 / PROTECT · `r seg(4)$pct_budget`%</span><strong>Keep top customers</strong><p>Loyalty perks and personalized messages rather than blanket discounts.</p></div>
+  <div><span class="point-index">03 / CONTROL · `r seg(1)$pct_budget + seg(5)$pct_budget`%</span><strong>Low-touch and learn</strong><p>Automated contact for low-value shoppers; a survey and small win-back test for lapsed shoppers.</p></div>
+</div>
+
+# 2. Marketing strategy and $1 million allocation {#marketing-budget}
+
+**Bottom line:** spend where customers have both value and room to grow. Do not spend most on customers who will return anyway.
+
+```{r}
+#| label: tbl-budget
+#| results: asis
+alloc <- budget |>
+  transmute(
+    Segment                          = as.character(cluster),
+    `Segment name`                   = paste0("<strong>", short(segment_name), "</strong><br><small>", tier, " · ", n_customers, " households (", pct_customers, "%)</small>"),
+    `Predicted return rate (PCA model)` = pct(pred_return),
+    `Value measure: median spend (share of total spend)` = paste0(usd(med_spend), " (", pct_spend, "%)"),
+    `Marketing action`               = marketing_action,
+    `% of allocation`                = paste0(pct_budget, "%"),
+    `Amount of allocation`           = paste0("<strong>", usd(allocation), "</strong>"),
+    Justification                    = justification
+  )
+total <- tibble::tibble(
+  Segment = "<strong>Total</strong>",
+  `Segment name` = paste0("<small>", sum(budget$n_customers), " households</small>"),
+  `Predicted return rate (PCA model)` = pct(sum(budget$pred_return * budget$n_customers) / sum(budget$n_customers)),
+  `Value measure: median spend (share of total spend)` = "100%",
+  `Marketing action` = "Segment-specific, test-first",
+  `% of allocation` = "<strong>100%</strong>",
+  `Amount of allocation` = paste0("<strong>", usd(sum(budget$allocation)), "</strong>"),
+  Justification = "Reallocate by measured incremental margin"
+)
+html_table(bind_rows(alloc, total), "strategy-table", align = c("c", "l", "r", "r", "l", "r", "r", "l"))
+```
+
+<small class="table-note"><strong>Predicted return rate</strong> = average PCA-model probability that a household buys anything in November 2017. <strong>Value measure</strong> = how much each segment is worth today: median Jan–Sep spend per household, with the segment's share of total spend in parentheses.</small>
+
+**Why each segment gets its share**
+
+- **Occasional Bargain (`r seg(2)$pct_budget`%).** They are `r seg(2)$pct_customers`% of households and `r seg(2)$pct_spend`% of spend, the largest share of any segment. They shop fairly often and respond to discounts, so targeted cross-category offers can widen their baskets. This is the biggest growth opportunity.
+- **Large-Basket (`r seg(3)$pct_budget`%).** They have the largest median basket but only average trip frequency. One extra trip from this group adds more value than from any other segment, so the budget pays for visit incentives.
+- **Highly Engaged (`r seg(4)$pct_budget`%).** They are the most valuable: `r seg(4)$pct_customers`% of households but `r seg(4)$pct_spend`% of spend. They also have a high predicted return rate (`r pct(seg(4)$pred_return)`), so most would buy anyway. A moderate budget for non-price loyalty protects that value without subsidizing purchases they'd make regardless.
+- **Infrequent Bargain (`r seg(1)$pct_budget`%).** This is the largest group (`r seg(1)$pct_customers`% of households) but brings only `r seg(1)$pct_spend`% of spend. Automated email and app contact reaches them cheaply, and they don't justify expensive outreach.
+- **Lapsed (`r seg(5)$pct_budget`%).** They are a small, low-value group whose median time since last purchase is about two months. The budget roughly matches their share of households and pays for a survey plus a small win-back test, so we learn why they left before spending more.
+
+**Why the split is not equal.** Segments differ in value per household, room to grow, and cost to reach. An equal split would over-fund the large low-value group and under-fund the middle segments, where the return on marketing is most likely.
+
+**Why the highest predicted return does not get the most money.** `r short(top_ret$segment_name)` shoppers have the highest predicted return (`r pct(top_ret$pred_return)`) and receive `r top_ret$pct_budget`%. A high return probability means they are likely to come back on their own. Marketing money should go where it changes behavior, and that is the middle segments.
+
+**How we'll know it worked**
+
+| Segment | Success metric | Guardrail |
+|:--|:--|:--|
+| 2 · Occasional Bargain | Incremental margin and basket size vs. control | Net of discount cost |
+| 3 · Large-Basket | Incremental trips per household | Don't reward trips already planned |
+| 4 · Highly Engaged | Retention and margin preserved | Discount leakage |
+| 1 · Infrequent Bargain | Cost per incremental active household | Keep contact automated |
+| 5 · Lapsed | Reactivation rate and follow-on margin | Stop if lift is weak |
+
+**Proving causation:** hold out a random 10–20% of each segment with no contact. The gap in purchases between the contacted and holdout groups is the campaign's incremental effect. The model's predicted return probability is a baseline forecast, not an estimate of what an offer will do.
+
+<div class="decision-note"><strong>Scale note.</strong> The 801-household sample generated about $98K in nine-month sales. Read the $1M as a portfolio split for the full customer base, with spend per customer capped by expected margin.</div>
+
+# 3. Data and customer features {#data-features}
+
+**Bottom line:** the transaction data was turned into one row per household, describing *how* each household shops.
+
+<div class="process-line"><span>Transactions + demographics + products</span><b>→</b><span>Household features (Jan–Sep)</span><b>→</b><span>PCA + segments</span><b>→</b><span>November return model</span><b>→</b><span>Budget</span></div>
+
+- **Features:** recency, frequency (baskets, active weeks), value (total spend, basket size), promotion use (discount rate), and breadth (product types, departments).
+- **Outcome:** returned = any purchase in **November 2017**. October is left as a campaign-preparation gap. An Oct–Dec window was tested first, but about 98% of households returned, leaving too few non-returners to model.
+- **Segments use behavior only.** Demographics are used to describe segments, not to form them.
+
+Feature definitions: [Appendix A1](#a1).
+
+# 4. PCA: customer-behavior dimensions {#pca}
+
+**Bottom line:** eight correlated behaviors reduce to four dimensions, and the first one measures overall engagement.
+
+![](figures/pca_explained_variance.svg){fig-alt="PCA variance chart: PC1 55.8%, PC2 15.9%, PC3 10.8%, PC4 10.4%, cumulative 92.9%" width="100%"}
+
+- **PC1 (55.8%) = overall engagement.** It loads on baskets, active weeks, spend, product types, and departments together.
+- **PC2 (15.9%) = discount use vs. basket value.** **PC3 and PC4 (about 10% each)** separate basket size and recency.
+- Variables were standardized first, because dollars, counts, and days are on different scales. PC1–PC4 retain 92.9% of variation and are the inputs to clustering.
+
+Loadings and variance table: [Appendix A2](#a2).
+
+# 5. K-means clustering and choice of k {#kmeans}
+
+**Bottom line:** k = 5 is the most *actionable* solution, though not the most compact one.
+
+![](figures/cluster_projection.svg){fig-alt="Scatterplot of 801 customers by PC1 and PC2, colored by five segments" width="100%"}
+
+- **Why 5:** each cluster maps to a different marketing action, and the smallest has 43 households (5.4%), which is still usable for a pilot.
+- **Trade-off, stated openly:** k = 2 has a higher silhouette (about 0.35 vs. 0.26), but two groups are too coarse for differentiated spend.
+- 62% of PC variation lies *between* the five clusters. The chart is a 2-D view of a 4-D solution, so some overlap is expected.
+
+Elbow, silhouette, and size diagnostics: [Appendix A3](#a3).
+
+# 6. From clusters to business segments {#segments}
+
+**Bottom line:** each cluster is named from its original behavior, not from PCA axes, and each name implies an action.
+
+```{r}
+#| label: tbl-segments
+#| results: asis
+prof <- segments |>
+  left_join(budget[, c("cluster", "obs_return")], by = "cluster") |>
+  arrange(desc(med_total_spending)) |>
+  transmute(
+    Segment                 = paste0("<strong>", cluster, " · ", short(segment_name), "</strong><br><small>", segment_description, "</small>"),
+    `Households`            = paste0(n_customers, " (", round(pct_customers, 1), "%)"),
+    `Median baskets`        = med_num_transaction,
+    `Median basket ($)`     = sprintf("%.2f", med_avg_transaction_spending),
+    `Median spend ($)`      = sprintf("%.2f", med_total_spending),
+    `Median recency (days)` = med_recency_days,
+    `Median discount`       = pct(med_discount_rate, 1),
+    `Nov. return rate`      = pct(obs_return),
+    Strategy                = strategy
+  )
+html_table(prof, "profile-table", align = c("l", rep("r", 7), "l"))
+```
+
+- **Highly Engaged (4):** most baskets, highest spend, last purchase 2 days ago. Most valuable.
+- **Occasional Bargain (2) and Large-Basket (3):** moderate value, with clear and different growth levers. Most growth opportunity.
+- **Infrequent Bargain (1) and Lapsed (5):** low spend. Lapsed shoppers have gone a median of 65 days without a purchase.
+
+A *cluster* is a group of mathematically similar households. A *segment* is that group described by its customer need, its action, and its success metric. More profile detail: [Appendix A4](#a4).
+
+# 7. Logistic regression: will the customer return? {#logistic}
+
+**Bottom line:** the chosen model (`r final_label`) ranks November returners with a test AUC of **`r auc_txt`**. Overall, `r ret_txt` of households returned.
+
+```{r}
+#| label: tbl-models
+#| results: asis
+mc <- model_cmp |>
+  transmute(
+    Model      = ifelse(model == final_name,
+                        paste0("<strong>", unname(model_labels[model]), " ✓</strong>"),
+                        unname(model_labels[model])),
+    `Test AUC` = sprintf("%.3f", AUC),
+    Brier      = sprintf("%.3f", brier),
+    AIC        = sprintf("%.1f", AIC),
+    `Max VIF`  = ifelse(is.na(max_vif), "—", sprintf("%.2f", max_vif))
+  )
+html_table(mc, "model-table", align = c("l", "r", "r", "r", "r"), scroll = FALSE)
+```
+
+- **Model choice:** five models were compared on a stratified 70/30 split (`r final_info$n_train[1]` train / `r final_info$n_test[1]` test households). Adding segment to the behavior model `r seg_adds_txt`.
+- **Cutoff:** with `r ret_txt` returning, a 0.50 cutoff labels almost everyone a returner. A Youden cutoff of `r cut_txt` balances catching returners against catching non-returners.
+- **By segment:** the model has the most error in `r short(worst$segment_name)` (Brier `r sprintf("%.3f", worst$brier)`). Segment 5 has few test households, so its metrics are noisy.
+- **Use:** the model's scores rank customers for prioritization. Whether an offer *causes* a return is measured by the holdout tests in Section 2.
+
+![](figures/roc_overlay.png){fig-alt="ROC curves for the five candidate models on the test set" width="85%"}
+
+Confusion matrix, cutoff table, calibration, and per-segment results: [Appendix A5](#a5).
+
+<div class="closing-banner"><span>FINAL MANAGEMENT TAKEAWAY</span><strong>Segment for action. Model for prioritization. Experiment for proof.</strong><p>Use the analytics to narrow where to invest; use measured incremental economics to decide what to scale.</p></div>
+
+# Technical appendix {#appendix}
+
+Supporting detail for technical review. Reproduction steps, assumptions, and limitations are in the project `README.md`.
+
+## A1. Feature definitions {#a1}
+
+| Field | Definition | Note |
+|:--|:--|:--|
+| `num_transactions` | Distinct `basket_id` per household | Baskets, not line items |
+| `num_weeks` | Distinct transaction weeks | Spread of visits over time |
+| `recency_days` | Days from last purchase to Sep 30 | Lower = more recent |
+| `total_spending` | Sum of `sales_value` | Sales, not margin |
+| `avg_transaction_spending` | Total spend / baskets | Basket value |
+| `avg_discount_rate` | Mean per-basket discount / pre-discount amount | PCA input |
+| `pct_baskets_discounted` | Share of baskets with any discount | Profiling only |
+| `num_product_types` | Distinct `product_type` | Breadth |
+| `num_departments` | Distinct recategorized departments | Breadth |
+
+PCA inputs are the eight continuous behavior features. Demographics (age, income, household size, kids, home ownership) are kept only for interpretation. Missing home ownership was filled with an age/income rule; this is a heuristic and should not drive targeting.
+
+## A2. PCA detail {#a2}
+
+![](figures/pca_loadings.svg){fig-alt="Heatmap of standardized feature loadings for PC1 through PC4" width="100%"}
+
+| Component | Variance | Cumulative |
+|:--|--:|--:|
+| PC1 | 55.8% | 55.8% |
+| PC2 | 15.9% | 71.7% |
+| PC3 | 10.8% | 82.5% |
+| PC4 | 10.4% | 92.9% |
+| PC5–PC8 | 7.1% | 100% |
+
+The signs of PCA loadings are arbitrary; what matters is which variables move together. Baskets and active weeks correlate at about 0.91, which is why PCA is needed before clustering.
+
+## A3. Choosing k {#a3}
+
+![](figures/k_diagnostics.svg){fig-alt="Within-cluster sum of squares and silhouette width for k = 2 to 8" width="100%"}
+
+| k | WSS | Silhouette | Interpretation |
+|--:|--:|--:|:--|
+| 2 | 3,677 | 0.349 | Cleanest separation, too coarse for action |
+| 3 | 3,016 | 0.267 | More detail, weaker separation |
+| 4 | 2,571 | 0.279 | Reasonable alternative |
+| **5** | **2,239** | **0.264** | **Selected: one action per segment** |
+| 6 | 1,959 | 0.246 | More complexity, lower silhouette |
+
+| Cluster | Households | Share |
+|--:|--:|--:|
+| 1 | 290 | 36.2% |
+| 2 | 234 | 29.2% |
+| 3 | 159 | 19.9% |
+| 4 | 75 | 9.4% |
+| 5 | 43 | 5.4% |
+
+Stability across 50 random starts (ARI) is evaluated in `scripts/kmeans_analysis.R`.
+
+## A4. Segment detail {#a4}
+
+![](figures/segment_opportunity_map.svg){fig-alt="Bubble chart of median baskets vs. basket spend, bubble size = households" width="100%"}
+
+The names are relative to this sample. "Occasional" Bargain shoppers still have a median of 31 baskets in nine months, which is occasional only compared with Highly Engaged shoppers. "Lapsed" means inactive during the observation period, not permanently churned.
+
+## A5. Return-model diagnostics {#a5}
+
+```{r}
+#| label: tbl-diagnostics
+#| results: asis
+final_cm$Predicted <- factor(final_cm$Predicted, levels = 0:1)
+final_cm$Actual    <- factor(final_cm$Actual,    levels = 0:1)
+cm <- as.data.frame.matrix(xtabs(n ~ Predicted + Actual, data = final_cm))
+cm <- data.frame(` ` = c("Predicted: no return", "Predicted: return"),
+                 `Actual: no return` = cm[, "0"], `Actual: return` = cm[, "1"],
+                 check.names = FALSE)
+cat(paste0("**Confusion matrix — test set, cutoff ", cut_txt, "**\n\n"))
+cat(kable(cm, format = "html", row.names = FALSE), "\n\n")
+
+cat("**Sensitivity / specificity across cutoffs (test set)**\n\n")
+cat(kable(cutoffs, format = "html", digits = 3, row.names = FALSE), "\n\n")
+
+sp <- merge(seg_perf, segments[, c("cluster", "segment_name")], by = "cluster") |>
+  transmute(Segment = paste0(cluster, " · ", short(segment_name)),
+            `Test households` = n_test,
+            `Observed return` = pct(observed_return),
+            `Avg predicted`   = pct(avg_predicted),
+            Brier = sprintf("%.3f", brier),
+            Sensitivity = ifelse(is.na(sensitivity), "—", sprintf("%.2f", sensitivity)),
+            Specificity = ifelse(is.na(specificity), "—", sprintf("%.2f", specificity)))
+cat("**Performance by segment (test set)**\n\n")
+cat(kable(sp, format = "html", row.names = FALSE), "\n\n")
+
+cat("**Is the AUC / fit difference real?**\n\n")
+mt <- model_tests |>
+  transmute(Comparison = comparison, Test = test,
+            Difference = sprintf("%.3f", difference), `p-value` = fmt_p(p_value))
+cat(kable(mt, format = "html", row.names = FALSE), "\n\n")
+```
+
+![](figures/final_calibration.png){fig-alt="Calibration plot of predicted vs observed return by quintile" width="70%"}
+
+## A6. Interview quick answers {#a6}
+
+| Question | Short answer |
+|:--|:--|
+| What does PC1 represent? | Overall engagement: frequency, spend, and breadth all load on it together. |
+| Why k = 5? | One distinct action per group; the smallest group is still usable. k = 2 separates more cleanly but is too coarse. |
+| Cluster vs. segment? | A cluster is a mathematical grouping; a segment adds a need, an action, and a metric. |
+| Most valuable / most growth? | Most valuable: Highly Engaged. Most growth: Occasional Bargain and Large-Basket. |
+| Who is most likely to return? | `r top_ret$segment_name` (`r pct(top_ret$pred_return)` predicted); least likely: `r low_ret$segment_name` (`r pct(low_ret$pred_return)`). |
+| Why not fund the highest-return group most? | They return anyway; spending there buys little incremental behavior. |
+| Why not split equally? | Segments differ in value, growth room, and cost to reach. |
+| Key assumptions? | Segment behavior persists, and growth segments respond to offers. Both are tested, not assumed. See README. |
+| What would improve the decision? | Margin data, contact costs, past campaign response, and a larger population. |
+| What experiment? | Randomized no-contact holdout in each segment; compare incremental margin. |
