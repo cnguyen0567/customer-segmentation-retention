@@ -5,7 +5,10 @@ required_packages <- c(
   "tidymodels",
   "factoextra",
   "cluster",
-  "pROC"
+  "pROC",
+  "car",                   #VIF in logistic_regression_analysis.R
+  "scales",
+  "knitr"                  #report tables
 )
 
 for (pkg in required_packages) {

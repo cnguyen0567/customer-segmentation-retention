@@ -5,13 +5,28 @@ customer_clusters <- read.csv("data/customer_clusters.csv")
 
 
 # Segment names + PC descriptions ==============================================
-segment_names <- tribble(                                  #description of each cluster
-  ~cluster, ~segment,
-  "4", "High engagement, diverse in frequent small cart or large cart purchases",
-  "2", "Moderate engagement, small cart w discount purchases",
-  "1", "Low engagement, small cart w discount purchases",
-  "3", "Avg engagement, large cart purchases",
-  "5", "Lapsed customers, unmotivated by discount"
+segment <- tribble(
+  ~cluster, ~segment_name, ~segment_description, ~strategy,
+  
+  "4", "Highly Engaged Shoppers",
+  "High engagement, diverse basket sizes",
+  "Protect: Loyalty and personalized offer and early access; avoid blanket discounts",
+  
+  "2", "Occasional Bargain Shoppers",
+  "Moderate engagement, small baskets with discounts",
+  "Grow: Personalized discounts and cross-selling to increase value",
+  
+  "1", "Infrequent Bargain Shoppers",
+  "Low engagement, small baskets with discounts",
+  "Low-touch grow: Low-cost or automated communication",
+  
+  "3", "Large-Basket Shoppers",
+  "Average engagement, large baskets",
+  "Increase visit frequency: frequent incentives to promote visits",
+  
+  "5", "Lapsed Shoppers",
+  "Low recent engagement, low discount usage",
+  "Diagnose: Use market survey and a carefully targeted win-back campaign"
 )
 
 
@@ -52,8 +67,8 @@ customer_segment <- customer_clusters |>
     cluster = as.character(cluster),                           #match the tribble's character key
     pct_customers = round(100 * n_customers / sum(n_customers), 2)
   ) |>
-  left_join(segment_names, by = "cluster") |>                  #add the description
-  relocate(segment, .after = mean_PC4)                         #place it right after mean_PC4
+  left_join(segment, by = "cluster") |>                  #add the description
+  relocate(segment_name, segment_description, strategy, .after = mean_PC4)                         #place it right after mean_PC4
 
 
 
