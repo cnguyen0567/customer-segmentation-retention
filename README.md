@@ -1,6 +1,6 @@
 # Customer Segmentation, Retention Modeling & Marketing Allocation
 
-Math 167R, Project 3. This project turns `completejourney` transactions into a recommendation for spending a $1M marketing budget:
+Recommendation for spending a $1M marketing budget:
 
 1. **Who are our customers?** Household features → PCA → k-means (k = 5) → five named business segments.
 2. **Who will return?** Logistic regression predicting any purchase in November 2017.
