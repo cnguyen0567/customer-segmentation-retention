@@ -651,7 +651,7 @@ clusters_df |>
 ::::
 
 
-## A4. Return model: selection and diagnostics {#a4}
+## A4. Logistic Regresion: Return model selection and diagnostics {#a4}
 
 Five logistic regression models were compared on the same held-out test set:
 
