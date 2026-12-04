@@ -281,7 +281,7 @@ html_table(alloc, "alloc-table", align = c("l", "r", "r", "l", "r", "r", "l"), s
 
 <small class="table-note">Predicted return = average PCA-model probability of any purchase in November 2017. Value = median Jan–Sep spend per household. Total budget: $1,000,000.</small>
 
-The split is deliberately unequal because segments differ in value, room to grow, and cost to reach. Two extremes, `r short(top_ret$segment_name)` and Lapsed shoppers, made up of smaller percentage of customer base and are likely to keep same behavior with or without intervention. The money goes where it can change behavior. Each segment keeps a random no-contact holdout, so success is measured as incremental margin against that group, and funds shift toward what works. Full rationale: [Section 7](#marketing-budget).
+The split is deliberately unequal because segments differ in value, room to grow, and cost to reach. Two extremes, `r short(top_ret$segment_name)` and Lapsed shoppers, made up a smaller percentage of customer base and are likely to keep same behavior with or without intervention. The money goes where it can change behavior. Full rationale: [Section 7](#marketing-budget).
 
 # 2. Data and customer features {#data-features}
 
