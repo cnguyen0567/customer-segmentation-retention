@@ -1,0 +1,9 @@
+"variable","num_transactions","num_weeks","total_spending","avg_discount_rate","avg_transaction_spending","num_product_types","num_departments","recency_days"
+"num_transactions",1,0.91,0.8,-0.01,0.04,0.87,0.69,-0.32
+"num_weeks",0.91,1,0.8,0,0.11,0.88,0.7,-0.37
+"total_spending",0.8,0.8,1,-0.11,0.54,0.88,0.75,-0.28
+"avg_discount_rate",-0.01,0,-0.11,1,-0.18,0.01,-0.15,-0.05
+"avg_transaction_spending",0.04,0.11,0.54,-0.18,1,0.29,0.34,-0.07
+"num_product_types",0.87,0.88,0.88,0.01,0.29,1,0.74,-0.32
+"num_departments",0.69,0.7,0.75,-0.15,0.34,0.74,1,-0.26
+"recency_days",-0.32,-0.37,-0.28,-0.05,-0.07,-0.32,-0.26,1

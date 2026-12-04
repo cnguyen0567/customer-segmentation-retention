@@ -9,7 +9,7 @@ segment <- tribble(
   ~cluster, ~segment_name, ~segment_description, ~strategy,
   
   "4", "Highly Engaged Shoppers",
-  "High engagement, diverse basket sizes",
+  "High engagement with diverse basket sizes",
   "Protect: Loyalty and personalized offer and early access; avoid blanket discounts",
   
   "2", "Occasional Bargain Shoppers",
@@ -18,14 +18,14 @@ segment <- tribble(
   
   "1", "Infrequent Bargain Shoppers",
   "Low engagement, small baskets with discounts",
-  "Low-touch grow: Low-cost or automated communication",
+  "Low-touch contact: Low-cost or automated communication",
   
   "3", "Large-Basket Shoppers",
-  "Average engagement, large baskets",
-  "Increase visit frequency: frequent incentives to promote visits",
+  "Average engagement, large baskets purchases",
+  "Grow: Incentives to increase visit",
   
   "5", "Lapsed Shoppers",
-  "Low recent engagement, low discount usage",
+  "Low, infrequent activities",
   "Diagnose: Use market survey and a carefully targeted win-back campaign"
 )
 

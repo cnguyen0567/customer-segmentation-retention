@@ -162,4 +162,5 @@ plot_pc1_vs_others <- function(data, demo) {
 # Export Results ===============================================================
 if (!exists("skip_export")) {
   write.csv(customer_pca_scores, "data/customer_pca_scores.csv", row.names = FALSE)
+
 }

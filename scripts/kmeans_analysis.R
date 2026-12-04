@@ -120,6 +120,12 @@ kmeans_fit <- kmeans(
   iter.max = 100
 )
 
+set.seed(seed)
+kmeans_k3 <- kmeans(kmeans_data, centers = 3, nstart = 25, iter.max = 100)
+
+set.seed(seed)
+kmeans_k4 <- kmeans(kmeans_data, centers = 4, nstart = 25, iter.max = 100)
+
 # Attach cluster labels to customers ===========================================
 customer_clusters <- customer_pca_scores |>
   mutate(

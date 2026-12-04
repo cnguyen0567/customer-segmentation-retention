@@ -121,8 +121,6 @@ run_glm <- function(formula,
               se        = sqrt(obs_rate * (1 - obs_rate) / n),
               .groups   = "drop")
 
-  ## Brier score: average squared error of the probabilities (lower = better)
-  brier <- mean((test$pred_prob - test$retained)^2)
 
 
   ## Plots (stored in the result; printed if show_plots = TRUE)
@@ -162,7 +160,7 @@ run_glm <- function(formula,
   list(name = name, model = model, coef_table = coef_table, vif = vif_table,
        aliased = aliased, roc = roc_obj, auc = auc_val, confusion = cm,
        metrics = metrics, gain_table = gain_table, cutoff_table = cutoff_table,
-       best_cutoff = best_cutoff, calibration = calib_df, brier = brier,
+       best_cutoff = best_cutoff, calibration = calib_df,
        predictions = test, plots = plots)
 }
 
@@ -197,7 +195,6 @@ results <- imap(formulas, ~ run_glm(.x, train_data, test_data, name = .y, show_p
 #   $cutoff_table sensitivity, specificity, ppv, npv at several thresholds
 #   $best_cutoff  Youden-optimal threshold and its metrics
 #   $calibration  calibration bins (mean predicted vs observed)
-#   $brier        Brier score
 #   $predictions  test set with pred_prob and pred_class
 #   $plots        $roc, $gain, $calibration (ggplot objects)
 
@@ -209,7 +206,6 @@ model_comparison <- map_dfr(results, function(r) {
     model       = r$name,
     n_params    = sum(!is.na(coef(r$model))),
     AUC         = r$auc,
-    brier       = r$brier,
     accuracy    = r$metrics[["accuracy"]],
     sensitivity = r$metrics[["sensitivity"]],
     specificity = r$metrics[["specificity"]],
@@ -223,26 +219,14 @@ model_comparison <- map_dfr(results, function(r) {
   arrange(desc(AUC))
 model_comparison
 
-## Is the AUC difference vs. baseline real? (DeLong test, same test set)
-delong_tests <- map_dfr(results[-1], ~ {
-  t <- roc.test(results$A_rfm$roc, .x$roc, method = "delong")
-  tibble(comparison = paste0("A_rfm vs ", .x$name), test = "DeLong (test AUC)",
-         difference = .x$auc - results$A_rfm$auc, p_value = t$p.value)
-})
-delong_tests
-
-## Does adding cluster improve fit? (likelihood-ratio test, nested models, train set)
-lrt_AD <- anova(results$A_rfm$model, results$D_rfm_cluster$model, test = "Chisq")
-lrt_BE <- anova(results$B_pca$model, results$E_pca_cluster$model, test = "Chisq")
-lrt_AD
-lrt_BE
-
-lrt_tests <- tibble(
-  comparison = c("A_rfm vs D_rfm_cluster", "B_pca vs E_pca_cluster"),
-  test       = "Likelihood ratio (train deviance)",
-  difference = c(lrt_AD$Deviance[2], lrt_BE$Deviance[2]),
-  p_value    = c(lrt_AD[["Pr(>Chi)"]][2], lrt_BE[["Pr(>Chi)"]][2])
-)
+## Does adding segment (cluster) help? Compare test AUC with vs. without it
+auc_with_segment <- tibble(
+  comparison  = c("Behavior: A_rfm vs D_rfm_cluster", "PCA: B_pca vs E_pca_cluster"),
+  auc_without = c(results$A_rfm$auc, results$B_pca$auc),
+  auc_with    = c(results$D_rfm_cluster$auc, results$E_pca_cluster$auc)
+) |>
+  mutate(change = auc_with - auc_without)
+auc_with_segment
 
 ## Overlay ROC curves
 roc_overlay <- ggroc(map(results, "roc"), legacy.axes = TRUE) +
@@ -263,7 +247,6 @@ final_cutoff     <- final$best_cutoff$threshold[1]          # Youden cutoff
 final_info <- tibble(
   model          = final_model_name,
   auc            = final$auc,
-  brier          = final$brier,
   cutoff_youden  = final_cutoff,
   n_train        = nrow(train_data),
   n_test         = nrow(test_data),
@@ -283,7 +266,6 @@ final_segment_performance <- final$predictions |>
     n_test          = n(),
     observed_return = mean(retained),
     avg_predicted   = mean(pred_prob),
-    brier           = mean((pred_prob - retained)^2),
     sensitivity     = if (any(retained == 1)) mean(pred_youden[retained == 1] == 1) else NA_real_,
     specificity     = if (any(retained == 0)) mean(pred_youden[retained == 0] == 0) else NA_real_,
     .groups = "drop"
@@ -297,7 +279,7 @@ dir.create("figures", showWarnings = FALSE)
 saveRDS(final$model, "data/final_glm.rds")                                     # used by index.qmd (allocation table)
 write.csv(model_df,                  "data/model_df.csv",                  row.names = FALSE)
 write.csv(model_comparison,          "data/model_comparison.csv",          row.names = FALSE)
-write.csv(bind_rows(delong_tests, lrt_tests), "data/model_tests.csv",      row.names = FALSE)
+write.csv(auc_with_segment,          "data/auc_with_segment.csv",          row.names = FALSE)
 write.csv(final_info,                "data/final_model.csv",               row.names = FALSE)
 write.csv(final_confusion,           "data/final_confusion.csv",           row.names = FALSE)
 write.csv(as.data.frame(final$cutoff_table), "data/final_cutoff_table.csv", row.names = FALSE)

@@ -1,0 +1,3 @@
+"comparison","auc_without","auc_with","change"
+"Behavior: A_rfm vs D_rfm_cluster",0.828644501278772,0.813583404376243,-0.0150610969025291
+"PCA: B_pca vs E_pca_cluster",0.852230747371412,0.845978971298664,-0.00625177607274796

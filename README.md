@@ -37,6 +37,25 @@ project3/
 
 The analysis code lives in `scripts/`, and the narrative lives only in `index.qmd`.
 
+## Data files
+
+Everything in `data/` is created by the scripts, except the revised product categories.
+
+| File | Created by | Description |
+|:--|:--|:--|
+| `products_revised_categories.csv` | Prepared outside R (from: `products_revised_categories.xlsx`) | Products with standardized department labels, used for purchase-breadth features |
+| `customer_table_obs.csv` | `customer_dataset.R` | One row per household: Jan–Sep behavior features and demographics |
+| `demographics_transactions_holdout.csv` | `customer_dataset.R` | Oct–Dec transactions, used to build the November return outcome |
+| `customer_pca_scores.csv` | `pca_analysis.R` | Household features plus PC1–PC4 scores |
+| `customer_clusters.csv` | `kmeans_analysis.R` | PCA scores plus each household's cluster (k = 5) |
+| `customer_segment.csv` | `segment_profiles.R` | One row per segment: name, description, strategy, median behaviors, average PC scores |
+| `model_df.csv` | `logistic_regression_analysis.R` | Cluster data plus `retained` (bought in November, 1/0) |
+| `final_glm.rds` | `logistic_regression_analysis.R` | The fitted PCA logistic model, used to score households in the report |
+| `model_comparison.csv` | `logistic_regression_analysis.R` | Test AUC and max VIF for the five candidate models |
+| `auc_with_segment.csv` | `logistic_regression_analysis.R` | Test AUC with and without segment added |
+| `final_model.csv` | `logistic_regression_analysis.R` | Chosen model's AUC, cutoff, and train/test sizes |
+| `final_confusion.csv`, `final_cutoff_table.csv`, `final_segment_performance.csv` | `logistic_regression_analysis.R` | Test-set diagnostics for the chosen model |
+
 ## How to reproduce
 
 **Requirements:** R ≥ 4.2, Quarto ≥ 1.4.

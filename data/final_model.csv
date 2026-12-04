@@ -1,2 +1,2 @@
-"model","auc","brier","cutoff_youden","n_train","n_test","retention_rate"
-"B_pca",0.852230747371412,0.0968459183767845,0.838329990987602,560,241,0.860174781523096
+"model","auc","cutoff_youden","n_train","n_test","retention_rate"
+"B_pca",0.852230747371412,0.838329990987602,560,241,0.860174781523096
