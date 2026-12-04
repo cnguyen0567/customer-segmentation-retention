@@ -26,17 +26,15 @@ products <- read.csv("data/products_revised_categories.csv",
 #   )
 # 
 # write.csv(transactions, "data/transaction.csv", row.names = FALSE)
-# write.csv(demographics, "data/demographics.csv", row.names = FALSE)
+write.csv(demographics, "data/demographics.csv", row.names = FALSE)
 
 # Cleaning dataset =============================================================
 ## 1. Demographic - clean up homeownership data
-
 median_category <- function(x) {                           #Fxn to find median age + income of homeowner
   x <- sort(x[!is.na(x)])
   if (length(x) == 0) return(x[NA_integer_])
   x[floor(length(x) / 2) + 1]
 }
-
 median_age <- median_category(demographics$age)            #Find med age + income of homeowner
 median_income <- median_category(demographics$income)
 
@@ -58,9 +56,9 @@ demographics <- demographics |>                            #Calculate final home
 
 
 ## 2. Products data was cleaned up in the department/categorization external to R.
-# --> Revised dataset was saved to data folder
+##     Revised dataset was saved to data folder
 
-# Combining dataset ============================================================
+## 3. Combining dataset
 transactions_products <- transactions |>
   left_join(
     products |>
@@ -72,10 +70,54 @@ demographics_transactions_full <- demographics |>
   select(-household_comp, -home_ownership) |>
   left_join(transactions_products, by = "household_id")
 
+# Get the customer table summary ===============================================
+## Graph of recency - distribution of last time shopper visited the store
+recency_histogram <- ggplot(customer_table_obs, aes(x = recency_days)) +
+  geom_histogram(binwidth = 7, boundary = 0, fill = "steelblue", color = "white") +
+  scale_x_continuous(breaks = seq(0, max(customer_table_obs$recency_days) + 7, by = 7)) +
+  labs(
+    title = "Days since last purchase (as of Oct 1, 2017 cutoff)",
+    x = "Recency (days)",
+    y = "Number of households"
+  ) +
+  theme_minimal()
+
+## Graph of the typical time between shops for each customer
+household_gaps <- demographics_transactions_observe |>
+  mutate(shop_date = lubridate::date(transaction_timestamp)) |>
+  distinct(household_id, shop_date) |>
+  arrange(household_id, shop_date) |>
+  group_by(household_id) |>
+  mutate(gap_days = as.numeric(shop_date - lag(shop_date))) |>
+  summarise(
+    n_shop_days = n(),
+    median_gap  = median(gap_days, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  filter(n_shop_days >= 2)          # need 2+ shopping days to have a gap
+
+summary(household_gaps$median_gap)
+quantile(household_gaps$median_gap, c(0.5, 0.75, 0.9))
+
+time_bw_shop_histogram <- ggplot(household_gaps, aes(x = median_gap)) +
+  geom_histogram(binwidth = 7, boundary = 0, closed = "left",
+                 fill = "steelblue", color = "white") +
+  scale_x_continuous(breaks = seq(0, max(household_gaps$median_gap) + 7, by = 7)) +
+  labs(
+    title = "Typical days between shopping trips per household (Jan-Sep 2017)",
+    x = "Median gap between shopping days",
+    y = "Number of households"
+  ) +
+  theme_minimal()
+
+
+## Define feature versus holdout period
 tz_tx <- lubridate::tz(demographics_transactions_full$transaction_timestamp)  #timezone conversion
 date_cutoff <- ymd("2017-10-01") 
 date_cutoff_dt <- as.POSIXct("2017-10-01 00:00:00", tz = tz_tx)
 
+
+## Separate 
 demographics_transactions_observe <- demographics_transactions_full |>   
   filter(transaction_timestamp < date_cutoff_dt)
 
@@ -152,4 +194,5 @@ customer_table_obs = create_household_table(demographics_transactions_observe)
 customer_table_obs |> slice_sample(n=10)
 
 write.csv(customer_table_obs, "data/customer_table_obs.csv", row.names = FALSE)
+write.csv(demographics_transactions_holdout, "data/demographics_transactions_holdout.csv", row.names = FALSE)
 

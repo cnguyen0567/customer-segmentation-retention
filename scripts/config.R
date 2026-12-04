@@ -5,6 +5,9 @@ library(tidymodels)
 library(factoextra)
 library(cluster)
 library(ggplot2)
+library(rsample)
+library(pROC)
+library(car)
 
 # Seed =========================================================================
 seed <- 0348

@@ -4,7 +4,8 @@ required_packages <- c(
   "completejourney",
   "tidymodels",
   "factoextra",
-  "cluster"
+  "cluster",
+  "pROC"
 )
 
 for (pkg in required_packages) {
